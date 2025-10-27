@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Color Grading — HTML Example</title>
+  <style>
+    body{font-family:Inter,system-ui,Segoe UI,Roboto,Arial;margin:16px;background:#0f1720;color:#e6eef6}
+    .row{display:flex;gap:12px;align-items:center;margin-bottom:10px}
+    label{min-width:120px;font-size:13px}
+    input[type=range]{width:280px}
+    #preview{background:#000;border-radius:8px;overflow:hidden}
+    .controls{max-width:980px;margin-top:12px;padding:12px;background:#071029;border-radius:8px}
+    .colors{display:flex;gap:6px;flex-wrap:wrap}
+    .colors input[type=color]{width:44px;height:36px;padding:0;border-radius:6px;border:1px solid rgba(255,255,255,0.06)}
+    button{background:#1f6feb;color:white;border:0;padding:8px 12px;border-radius:6px;cursor:pointer}
+    small.note{opacity:.7}
+  </style>
+</head>
+<body>
+  <h2>Color Grading — HTML Example</h2>
+  <div class="row">
+    <label for="file">Choose video file</label>
+    <input id="file" type="file" accept="video/*" />
+    <button id="playPause" disabled>Play</button>
+    <small class="note">(Use a short test clip for best performance.)</small>
+  </div>
+
+  <div id="preview">
+    <video id="video" playsinline style="display:none"></video>
+    <canvas id="canvas" width="960" height="540"></canvas>
+  </div>
+
+  <div class="controls">
+    <h3>HSL Adjust</h3>
+    <div class="row"><label>Hue (°)</label><input id="hue" type="range" min="0" max="360" value="0"/><span id="hueVal">0</span></div>
+    <div class="row"><label>Saturation</label><input id="sat" type="range" min="-1000" max="1000" value="0"/><span id="satVal">0</span></div>
+    <div class="row"><label>Lightness</label><input id="light" type="range" min="-100" max="100" value="0"/><span id="lightVal">0</span></div>
+
+    <h3>Gradient Map (8 stops)</h3>
+    <div class="row colors" id="gradColors">
+      <input type="color" value="#000000" data-index="0">
+      <input type="color" value="#111111" data-index="1">
+      <input type="color" value="#333333" data-index="2">
+      <input type="color" value="#555555" data-index="3">
+      <input type="color" value="#777777" data-index="4">
+      <input type="color" value="#999999" data-index="5">
+      <input type="color" value="#bbbbbb" data-index="6">
+      <input type="color" value="#ffffff" data-index="7">
+    </div>
+    <div class="row"><label>Apply Gradient</label><input id="applyGradient" type="checkbox" checked></div>
+
+    <h3>Overlay / Blend</h3>
+    <div class="row"><label>Overlay color</label><input id="overlayColor" type="color" value="#000000"></div>
+    <div class="row"><label>Blend mode</label>
+      <select id="blendMode">
+        <option value="normal">normal</option>
+        <option value="multiply">multiply</option>
+        <option value="screen">screen</option>
+        <option value="overlay">overlay</option>
+        <option value="difference">difference</option>
+        <option value="lighter">lighter</option>
+      </select>
+    </div>
+
+    <h3>Hue Curves (per channel — 0..1)</h3>
+    <div class="row"><label>Red curve</label><input id="curveR" type="range" min="0" max="1" step="0.01" value="1"><span id="curveRVal">1</span></div>
+    <div class="row"><label>Green curve</label><input id="curveG" type="range" min="0" max="1" step="0.01" value="1"><span id="curveGVal">1</span></div>
+    <div class="row"><label>Blue curve</label><input id="curveB" type="range" min="0" max="1" step="0.01" value="1"><span id="curveBVal">1</span></div>
+    <div class="row"><label>Alpha curve</label><input id="curveA" type="range" min="0" max="1" step="0.01" value="1"><span id="curveAVal">1</span></div>
+    <div class="row"><label>All channels</label><input id="curveAll" type="range" min="0" max="1" step="0.01" value="1"><span id="curveAllVal">1</span></div>
+
+    <div style="margin-top:10px">
+      <button id="downloadFrame" disabled>Download current frame (PNG)</button>
+      <small class="note">TY GUY IS FAST</small>
+    </div>
+  </div>
+
+<script>
+// Utilities
+const $ = sel => document.querySelector(sel);
+const video = $('#video');
+const canvas = $('#canvas');
+const ctx = canvas.getContext('2d');
+let playing = false;
+
+// Controls
+const fileIn = $('#file');
+const playPause = $('#playPause');
+const hueEl = $('#hue'), satEl = $('#sat'), lightEl = $('#light');
+const hueVal = $('#hueVal'), satVal = $('#satVal'), lightVal = $('#lightVal');
+const gradColors = document.querySelectorAll('#gradColors input[type=color]');
+const applyGradient = $('#applyGradient');
+const overlayColor = $('#overlayColor');
+const blendMode = $('#blendMode');
+const curveR = $('#curveR'), curveG = $('#curveG'), curveB = $('#curveB'), curveA = $('#curveA'), curveAll = $('#curveAll');
+const curveRVal = $('#curveRVal'), curveGVal = $('#curveGVal'), curveBVal = $('#curveBVal'), curveAVal = $('#curveAVal'), curveAllVal = $('#curveAllVal');
+const downloadBtn = $('#downloadFrame');
+
+function updateLabels(){
+  hueVal.textContent = hueEl.value;
+  satVal.textContent = satEl.value;
+  lightVal.textContent = lightEl.value;
+  curveRVal.textContent = curveR.value; curveGVal.textContent = curveG.value; curveBVal.textContent = curveB.value; curveAVal.textContent = curveA.value; curveAllVal.textContent = curveAll.value;
+}
+
+[ hueEl, satEl, lightEl, curveR, curveG, curveB, curveA, curveAll ].forEach(el=>el.addEventListener('input',updateLabels));
+updateLabels();
+
+// File loading
+fileIn.addEventListener('change', async (e)=>{
+  const f = e.target.files && e.target.files[0];
+  if(!f) return;
+  const url = URL.createObjectURL(f);
+  video.src = url;
+  video.load();
+  await video.play().catch(()=>{});
+  video.pause();
+  playPause.disabled = false;
+  downloadBtn.disabled = false;
+  canvas.width = Math.min(1280, video.videoWidth || 960);
+  canvas.height = Math.min(720, video.videoHeight || 540);
+  draw();
+});
+
+playPause.addEventListener('click', ()=>{
+  if(video.paused){ video.play(); playPause.textContent='Pause'; playing=true; } else { video.pause(); playPause.textContent='Play'; playing=false; }
+});
+
+downloadBtn.addEventListener('click', ()=>{
+  canvas.toBlob(blob=>{
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'frame.png';
+    a.click();
+  });
+});
+
+// Color helpers
+function hexToRgb(hex){ const n = hex.replace('#',''); return {r:parseInt(n.slice(0,2),16), g:parseInt(n.slice(2,4),16), b:parseInt(n.slice(4,6),16)} }
+function lerp(a,b,t){return a + (b-a)*t}
+
+// HSL helpers (operate on 0..1 ranges)
+function rgbToHsl(r,g,b){ r/=255; g/=255; b/=255; const max=Math.max(r,g,b), min=Math.min(r,g,b); let h=0,s=0; const l=(max+min)/2; if(max!==min){ const d=max-min; s = l>0.5? d/(2-max-min) : d/(max+min); switch(max){case r: h = (g-b)/d + (g<b?6:0); break; case g: h = (b-r)/d + 2; break; case b: h = (r-g)/d + 4; break;} h/=6;} return [h,s,l]; }
+function hslToRgb(h,s,l){ let r,g,b; if(s===0){ r=g=b=l; } else { const hue2rgb = (p,q,t)=>{ if(t<0) t+=1; if(t>1) t-=1; if(t<1/6) return p+(q-p)*6*t; if(t<1/2) return q; if(t<2/3) return p+(q-p)*(2/3-t)*6; return p; };
+    const q = l<0.5 ? l*(1+s) : l+s-l*s; const p = 2*l-q; r = hue2rgb(p,q,h+1/3); g = hue2rgb(p,q,h); b = hue2rgb(p,q,h-1/3);
+  }
+  return [Math.round(r*255),Math.round(g*255),Math.round(b*255)];
+}
+
+// Build gradient lookup from 8 colors
+function buildGradient(colors){ // colors: array of hex
+  const stops = colors.map(hexToRgb);
+  return function(t){ // t 0..1
+    const scaled = t*(stops.length-1);
+    const i = Math.floor(scaled); const f = scaled - i; const a = stops[Math.max(0,Math.min(i,stops.length-1))]; const b = stops[Math.max(0,Math.min(i+1,stops.length-1))];
+    return { r: Math.round(lerp(a.r,b.r,f)), g: Math.round(lerp(a.g,b.g,f)), b: Math.round(lerp(a.b,b.b,f)) };
+  }
+}
+
+// Blend modes (pixel-wise) - limited set
+function blendPixel(dst, src, mode){ // each is {r,g,b,a}
+  const d = dst; const s = src; let r,g,b;
+  switch(mode){
+    case 'multiply': r = d.r*s.r/255; g = d.g*s.g/255; b = d.b*s.b/255; break;
+    case 'screen': r = 255 - (255-d.r)*(255-s.r)/255; g = 255 - (255-d.g)*(255-s.g)/255; b = 255 - (255-d.b)*(255-s.b)/255; break;
+    case 'overlay': r = d.r<128? (2*d.r*s.r/255) : (255 - 2*(255-d.r)*(255-s.r)/255); g = d.g<128? (2*d.g*s.g/255) : (255 - 2*(255-d.g)*(255-s.g)/255); b = d.b<128? (2*d.b*s.b/255) : (255 - 2*(255-d.b)*(255-s.b)/255); break;
+    case 'difference': r = Math.abs(d.r - s.r); g = Math.abs(d.g - s.g); b = Math.abs(d.b - s.b); break;
+    case 'lighter': r = Math.min(255,d.r + s.r); g = Math.min(255,d.g + s.g); b = Math.min(255,d.b + s.b); break;
+    default: r = s.r; g = s.g; b = s.b; // normal (overlay color fully replaces)
+  }
+  return {r:Math.round(r), g:Math.round(g), b:Math.round(b), a:255};
+}
+
+// Main draw loop
+let gradLookup = buildGradient(Array.from(gradColors).map(c=>c.value));
+Array.from(gradColors).forEach(c=>c.addEventListener('input',()=>{ gradLookup = buildGradient(Array.from(gradColors).map(x=>x.value)); }));
+
+function applyAdjustments(imageData){
+  const data = imageData.data;
+  const hueShift = parseFloat(hueEl.value) / 360; // 0..1
+  const satShift = parseFloat(satEl.value) / 100; // -10..10 (because -1000..1000 maps to -10..10)
+  const lightShift = parseFloat(lightEl.value) / 100; // -1..1
+  const rCurve = parseFloat(curveR.value) * parseFloat(curveAll.value);
+  const gCurve = parseFloat(curveG.value) * parseFloat(curveAll.value);
+  const bCurve = parseFloat(curveB.value) * parseFloat(curveAll.value);
+  const aCurve = parseFloat(curveA.value) * parseFloat(curveAll.value);
+  const doGradient = applyGradient.checked;
+  const overlayCol = hexToRgb(overlayColor.value);
+  const blend = blendMode.value;
+
+  for(let i=0;i<data.length;i+=4){
+    let r = data[i], g=data[i+1], b=data[i+2], a=data[i+3];
+    // convert to HSL
+    let [h,s,l] = rgbToHsl(r,g,b);
+    // apply HSL shifts
+    h = (h + hueShift) % 1; if(h<0) h+=1;
+    s = Math.min(1, Math.max(0, s + satShift));
+    l = Math.min(1, Math.max(0, l + lightShift));
+    // back to rgb
+    [r,g,b] = hslToRgb(h,s,l);
+    // apply channel curves
+    r = Math.min(255, Math.max(0, Math.round(r * rCurve)));
+    g = Math.min(255, Math.max(0, Math.round(g * gCurve)));
+    b = Math.min(255, Math.max(0, Math.round(b * bCurve)));
+
+    // gradient map (map by luminance)
+    if(doGradient){
+      const lum = (0.2126*r + 0.7152*g + 0.0722*b) / 255; // 0..1
+      const mapped = gradLookup(lum);
+      r = mapped.r; g = mapped.g; b = mapped.b;
+    }
+
+    // overlay/blend color
+    if(overlayCol && blend !== 'normal'){
+      const blended = blendPixel({r,g,b,a}, {r:overlayCol.r,g:overlayCol.g,b:overlayCol.b,a:255}, blend);
+      r = blended.r; g = blended.g; b = blended.b;
+    } else if(overlayCol && blend === 'normal'){
+      // if normal, treat overlay color as tint using 50% mix
+      r = Math.round((r + overlayCol.r)/2);
+      g = Math.round((g + overlayCol.g)/2);
+      b = Math.round((b + overlayCol.b)/2);
+    }
+
+    data[i] = r; data[i+1]=g; data[i+2]=b; data[i+3] = Math.round(a * aCurve);
+  }
+}
+
+function draw(){
+  if(video.readyState >= 2 && !video.paused){
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    try{
+      const img = ctx.getImageData(0,0,canvas.width,canvas.height);
+      applyAdjustments(img);
+      ctx.putImageData(img,0,0);
+    }catch(err){
+      // security error for cross-origin or large frames — fallback to simple draw
+      console.warn('pixel processing failed:',err);
+    }
+  } else if(video.readyState >=2){
+    // draw first frame when paused
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    try{
+      const img = ctx.getImageData(0,0,canvas.width,canvas.height);
+      applyAdjustments(img);
+      ctx.putImageData(img,0,0);
+    }catch(e){}
+  } else {
+    // nothing loaded — clear
+    ctx.fillStyle='#000'; ctx.fillRect(0,0,canvas.width,canvas.height);
+  }
+  requestAnimationFrame(draw);
+}
+
+// kick off
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>
